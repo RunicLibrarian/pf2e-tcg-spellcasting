@@ -59,26 +59,36 @@ async function withActorLock<T>(actor: ActorPF2e, operation: () => Promise<T>): 
   }
 }
 
-async function createDeck(actor: ActorPF2e, combatId: string): Promise<SpellHandState> {
+async function collectSpellCards(actor: ActorPF2e, cantrips: boolean): Promise<SpellCard[]> {
   const cards: SpellCard[] = [];
+  const seenCantrips = new Set<string>();
   for (const entry of actor.spellcasting?.spellcastingFeatures ?? []) {
     if (!entry.isPrepared && !entry.isSpontaneous) continue;
     const data = await entry.spells?.getSpellData();
     for (const group of data?.groups ?? []) {
+      if ((group.id === 'cantrips') !== cantrips) continue;
       for (const active of group.active) {
         if (!active || active.virtual) continue;
         const spell = active.spell;
+        const key = `${entry.id}:${spell.id}`;
+        if (cantrips && seenCantrips.has(key)) continue;
+        if (cantrips) seenCantrips.add(key);
         cards.push({
-          id: foundry.utils.randomID(),
+          id: cantrips ? key : foundry.utils.randomID(),
           entryId: entry.id,
           spellId: spell.id,
-          rank: active.castRank ?? spell.rank,
+          rank: cantrips ? spell.rank : active.castRank ?? spell.rank,
           signature: Boolean(active.signature || spell.system.location.signature),
         });
       }
     }
   }
 
+  return cards;
+}
+
+async function createDeck(actor: ActorPF2e, combatId: string): Promise<SpellHandState> {
+  const cards = await collectSpellCards(actor, false);
   return {
     combatId,
     lastDrawTurn: '',
@@ -104,31 +114,66 @@ function labels(): SpellHandLabels {
     signature: game.i18n.localize('pf2e-tcg-spellcasting.hand.signature'),
     empty: game.i18n.localize('pf2e-tcg-spellcasting.hand.empty'),
     handCount: game.i18n.localize('pf2e-tcg-spellcasting.hand.handCount'),
+    cantripDeck: game.i18n.localize('pf2e-tcg-spellcasting.hand.cantripDeck'),
+    cantripDeckTitle: game.i18n.localize('pf2e-tcg-spellcasting.hand.cantripDeckTitle'),
+    close: game.i18n.localize('pf2e-tcg-spellcasting.hand.close'),
+    range: game.i18n.localize('pf2e-tcg-spellcasting.hand.range'),
+    targets: game.i18n.localize('pf2e-tcg-spellcasting.hand.targets'),
   };
 }
 
-function cardViews(actor: ActorPF2e, state: SpellHandState): SpellCardView[] {
-  return state.hand.flatMap((card) => {
-    const item = actor.items.get(card.spellId);
-    const entry = actor.spellcasting?.get(card.entryId);
-    if (!item || item.type !== 'spell' || !entry) return [];
-    return [
-      {
-        ...card,
-        name: item.name,
-        img: item.img,
-        castable: entry.canCast(item as SpellPF2e),
-        played: Boolean(card.played),
-      },
-    ];
+function plainDescription(html: string): string {
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  parsed.body.querySelectorAll('br, p, li, div, h1, h2, h3, h4, blockquote').forEach((element) => {
+    element.append(' ');
   });
+  return parsed.body.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 }
 
-function showHand(actor: ActorPF2e, state: SpellHandState, interactive = true): void {
-  const cards = cardViews(actor, state);
+async function cardViews(
+  actor: ActorPF2e,
+  cards: readonly (SpellCard & { played?: boolean })[],
+  isCantrip: boolean,
+): Promise<SpellCardView[]> {
+  const views = await Promise.all(
+    cards.map(async (card): Promise<SpellCardView | null> => {
+      const item = actor.items.get(card.spellId);
+      const entry = actor.spellcasting?.get(card.entryId);
+      if (!item || item.type !== 'spell' || !entry) return null;
+
+      const spell = item as SpellPF2e<ActorPF2e>;
+      const chatData = await spell.getChatData(undefined, { castRank: card.rank });
+      return {
+        ...card,
+        name: spell.name,
+        img: spell.img,
+        castable: entry.canCast(spell),
+        played: Boolean(card.played),
+        description: plainDescription(chatData.description.value),
+        traits: chatData.traits?.filter((trait) => !trait.excluded).map((trait) => trait.label) ?? [],
+        range: spell.system.range.value,
+        targets: spell.system.target.value,
+        rankLabel: game.i18n.format(
+          isCantrip ? 'pf2e-tcg-spellcasting.hand.cantripRank' : 'pf2e-tcg-spellcasting.hand.rank',
+          { rank: card.rank },
+        ),
+        isCantrip,
+      };
+    }),
+  );
+  return views.filter((card): card is SpellCardView => card !== null);
+}
+
+async function showHand(actor: ActorPF2e, state: SpellHandState, interactive = true): Promise<void> {
+  const cantripCards = await collectSpellCards(actor, true);
+  const [cards, cantrips] = await Promise.all([
+    cardViews(actor, state.hand, false),
+    cardViews(actor, cantripCards, true),
+  ]);
   const model = {
     actorName: actor.name,
     cards,
+    cantrips,
     labels: labels(),
     interactive,
   };
@@ -158,7 +203,7 @@ async function prepareTurn(actor: ActorPF2e, combat: Combat): Promise<void> {
     return current;
   });
 
-  showHand(actor, state);
+  await showHand(actor, state);
 }
 
 async function initializeCombatHand(actor: ActorPF2e, combatId: string): Promise<void> {
@@ -187,7 +232,7 @@ async function showSelectedGMHand(): Promise<void> {
     SpellHandApp.hide();
     return;
   }
-  showHand(actor, state, false);
+  await showHand(actor, state, false);
 }
 
 export async function forceDrawHand(actorId?: string): Promise<boolean> {
@@ -230,7 +275,7 @@ export async function forceDrawHand(actorId?: string): Promise<boolean> {
     if (game.user.isGM) {
       await showSelectedGMHand();
     } else {
-      showHand(actor, state);
+      await showHand(actor, state);
     }
     if (state.hand.length === 0) {
       ui.notifications.warn(game.i18n.localize('pf2e-tcg-spellcasting.hand.noSpells'));
@@ -251,8 +296,6 @@ async function castCard(actor: ActorPF2e, card: SpellCardView): Promise<void> {
       return;
     }
     await withActorLock(actor, async () => {
-      const state = await getState(actor);
-      if (!state?.hand.some((heldCard) => heldCard.id === card.id && !heldCard.played)) return;
       const item = actor.items.get(card.spellId);
       const entry = actor.spellcasting?.get(card.entryId);
       if (!item || item.type !== 'spell' || !entry) {
@@ -260,11 +303,19 @@ async function castCard(actor: ActorPF2e, card: SpellCardView): Promise<void> {
         return;
       }
 
-      await entry.cast(item as SpellPF2e, card.signature ? {} : { rank: card.rank as SpellPF2e['rank'] });
-      await setState(actor, markCardPlayed(state, card.id));
+      const state = await getState(actor);
+      if (!card.isCantrip && !state?.hand.some((heldCard) => heldCard.id === card.id && !heldCard.played)) return;
+      await entry.cast(
+        item as SpellPF2e,
+        card.isCantrip || card.signature ? {} : { rank: card.rank as SpellPF2e['rank'] },
+      );
+      if (state) {
+        const updated = markCardPlayed(state, card.id, card.isCantrip);
+        if (updated !== state) await setState(actor, updated);
+      }
     });
     const state = await getState(actor);
-    if (state) showHand(actor, state);
+    if (state) await showHand(actor, state);
   } catch (error) {
     console.error(`${MODULE_ID} | Failed to cast a spell card`, error);
     ui.notifications.error(game.i18n.localize('pf2e-tcg-spellcasting.hand.castFailed'));
@@ -282,7 +333,7 @@ async function discardFromHand(actor: ActorPF2e, card: SpellCardView): Promise<v
       if (state) await setState(actor, discardCard(state, card.id));
     });
     const state = await getState(actor);
-    if (state) showHand(actor, state);
+    if (state) await showHand(actor, state);
   } catch (error) {
     console.error(`${MODULE_ID} | Failed to discard a spell card`, error);
     ui.notifications.error(game.i18n.localize('pf2e-tcg-spellcasting.hand.discardFailed'));

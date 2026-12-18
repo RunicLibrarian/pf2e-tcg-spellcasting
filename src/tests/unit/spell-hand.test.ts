@@ -53,4 +53,9 @@ describe('spell hand', () => {
     expect(ended.hand.map((card) => card.id)).toEqual(['card-1']);
     expect(ended.discard.map((card) => card.id)).toEqual(['card-0']);
   });
+
+  it('leaves the hand unchanged when a cantrip is cast', () => {
+    const initial = state([], cards.slice(0, 2));
+    expect(markCardPlayed(initial, 'card-0', true)).toBe(initial);
+  });
 });

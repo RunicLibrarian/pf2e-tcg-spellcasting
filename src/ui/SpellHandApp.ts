@@ -9,6 +9,12 @@ export interface SpellCardView extends SpellCard {
   img: string;
   castable: boolean;
   played: boolean;
+  description: string;
+  traits: string[];
+  range: string;
+  targets: string;
+  rankLabel: string;
+  isCantrip: boolean;
 }
 
 export interface SpellHandLabels {
@@ -18,11 +24,17 @@ export interface SpellHandLabels {
   signature: string;
   empty: string;
   handCount: string;
+  cantripDeck: string;
+  cantripDeckTitle: string;
+  close: string;
+  range: string;
+  targets: string;
 }
 
 export interface SpellHandViewModel {
   actorName: string;
   cards: SpellCardView[];
+  cantrips: SpellCardView[];
   labels: SpellHandLabels;
   interactive: boolean;
 }

@@ -58,7 +58,8 @@ export function discardCard(state: SpellHandState, cardId: string): SpellHandSta
   return { ...state, hand, discard: [...state.discard, discarded] };
 }
 
-export function markCardPlayed(state: SpellHandState, cardId: string): SpellHandState {
+export function markCardPlayed(state: SpellHandState, cardId: string, isCantrip = false): SpellHandState {
+  if (isCantrip) return state;
   if (!state.hand.some((card) => card.id === cardId)) return state;
   return {
     ...state,

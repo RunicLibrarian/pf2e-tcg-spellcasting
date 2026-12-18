@@ -17,7 +17,14 @@
       "notOwner": "You do not have permission to change this character's spell hand.",
       "combatRequired": "A combat encounter must be active to draw a spell hand.",
       "noSpells": "This character has no prepared or repertoire spells to draw.",
-      "macroUnavailable": "The spell-hand module API is unavailable. Make sure the module is active."
+      "macroUnavailable": "The spell-hand module API is unavailable. Make sure the module is active.",
+      "cantripDeck": "Cantrip Deck",
+      "cantripDeckTitle": "Cantrip Deck",
+      "close": "Close",
+      "range": "Range",
+      "targets": "Targets",
+      "rank": "Rank {rank}",
+      "cantripRank": "Cantrip · Rank {rank}"
     }
   }
 }
