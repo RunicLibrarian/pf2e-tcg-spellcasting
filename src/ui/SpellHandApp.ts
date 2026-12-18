@@ -24,6 +24,7 @@ export interface SpellHandViewModel {
   actorName: string;
   cards: SpellCardView[];
   labels: SpellHandLabels;
+  interactive: boolean;
 }
 
 let activeApp: SpellHandApp | undefined;

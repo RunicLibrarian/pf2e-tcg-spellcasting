@@ -32,12 +32,14 @@
               {/if}
             </div>
           </div>
-          <div class="spell-hand__actions">
-            <button type="button" disabled={!card.castable || card.played} onclick={() => onCast(card)}>
-              {$view.labels.cast}
-            </button>
-            <button type="button" onclick={() => onDiscard(card)}>{$view.labels.discard}</button>
-          </div>
+          {#if $view.interactive}
+            <div class="spell-hand__actions">
+              <button type="button" disabled={!card.castable || card.played} onclick={() => onCast(card)}>
+                {$view.labels.cast}
+              </button>
+              <button type="button" onclick={() => onDiscard(card)}>{$view.labels.discard}</button>
+            </div>
+          {/if}
         </article>
       {/each}
     </div>

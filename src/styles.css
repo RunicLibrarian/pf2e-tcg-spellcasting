@@ -5,13 +5,14 @@
 #pf2e-tcg-spell-hand {
   position: fixed !important;
   top: auto !important;
-  bottom: calc(var(--control-height, 60px) + 1rem) !important;
+  bottom: calc(var(--control-height, 60px) + 8rem) !important;
   left: 50% !important;
   width: min(900px, calc(100vw - 2rem)) !important;
   height: auto !important;
   max-height: 45vh;
   transform: translateX(-50%);
-  z-index: var(--z-index-ui, 30);
+  z-index: 1000 !important;
+  pointer-events: auto;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -134,7 +135,7 @@
 
 @media (max-width: 650px) {
   #pf2e-tcg-spell-hand {
-    bottom: calc(var(--control-height, 60px) + 0.5rem) !important;
+    bottom: calc(var(--control-height, 60px) + 5rem) !important;
     width: calc(100vw - 1rem) !important;
   }
 

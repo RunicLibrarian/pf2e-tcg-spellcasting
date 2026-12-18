@@ -1,0 +1,14 @@
+{
+  "_id": "tcgForceHand0001",
+  "_key": "!macros!tcgForceHand0001",
+  "name": "PF2e TCG Spellcasting: Force Draw Hand",
+  "type": "script",
+  "author": "pmtTemplateUser1",
+  "img": "icons/sundries/gaming/playing-cards-grey.webp",
+  "scope": "global",
+  "command": "const api = game.modules.get('pf2e-tcg-spellcasting')?.api;\nif (typeof api?.forceDrawHand !== 'function') {\n  ui.notifications.error(game.i18n.localize('pf2e-tcg-spellcasting.hand.macroUnavailable'));\n} else {\n  const actorId = canvas.tokens.controlled[0]?.actor?.id ?? game.user.character?.id;\n  await api.forceDrawHand(actorId);\n}",
+  "ownership": {
+    "default": 3
+  },
+  "flags": {}
+}

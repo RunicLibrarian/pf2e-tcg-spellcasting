@@ -11,7 +11,13 @@
       "spellUnavailable": "This spell is no longer available to cast.",
       "castFailed": "The spell could not be cast.",
       "discardFailed": "The card could not be discarded.",
-      "updateFailed": "The spell hand could not be updated."
+      "updateFailed": "The spell hand could not be updated.",
+      "noActor": "Select a character token or assign a character before drawing a hand.",
+      "featRequired": "This character needs the TCG Player feat to draw a spell hand.",
+      "notOwner": "You do not have permission to change this character's spell hand.",
+      "combatRequired": "A combat encounter must be active to draw a spell hand.",
+      "noSpells": "This character has no prepared or repertoire spells to draw.",
+      "macroUnavailable": "The spell-hand module API is unavailable. Make sure the module is active."
     }
   }
 }

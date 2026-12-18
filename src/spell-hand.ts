@@ -124,12 +124,13 @@ function cardViews(actor: ActorPF2e, state: SpellHandState): SpellCardView[] {
   });
 }
 
-function showHand(actor: ActorPF2e, state: SpellHandState): void {
+function showHand(actor: ActorPF2e, state: SpellHandState, interactive = true): void {
   const cards = cardViews(actor, state);
   const model = {
     actorName: actor.name,
     cards,
     labels: labels(),
+    interactive,
   };
   SpellHandApp.show(actor, model, (card) => castCard(actor, card), (card) => discardFromHand(actor, card));
 }
@@ -168,6 +169,79 @@ async function initializeCombatHand(actor: ActorPF2e, combatId: string): Promise
     const hand = drawToLimit(await createDeck(actor, combatId), HAND_LIMIT);
     await setState(actor, hand);
   });
+}
+
+async function showSelectedGMHand(): Promise<void> {
+  const combat = game.combat;
+  const controlled = canvas.tokens?.controlled ?? [];
+  const token = controlled[controlled.length - 1];
+  const actorId = token?.actor?.id;
+  const actor = actorId ? game.actors.get(actorId) : undefined;
+  if (!game.user.isGM || !combat?.active || !actor || !hasTCGPlayerFeat(actor)) {
+    SpellHandApp.hide();
+    return;
+  }
+
+  const state = await getState(actor);
+  if (!state || state.combatId !== combat.id) {
+    SpellHandApp.hide();
+    return;
+  }
+  showHand(actor, state, false);
+}
+
+export async function forceDrawHand(actorId?: string): Promise<boolean> {
+  const targetId = actorId ?? canvas.tokens?.controlled[0]?.actor?.id ?? game.user.character?.id;
+  const actor = targetId ? game.actors.get(targetId) : undefined;
+  if (!actor) {
+    ui.notifications.warn(game.i18n.localize('pf2e-tcg-spellcasting.hand.noActor'));
+    return false;
+  }
+  if (!hasTCGPlayerFeat(actor)) {
+    ui.notifications.warn(game.i18n.localize('pf2e-tcg-spellcasting.hand.featRequired'));
+    return false;
+  }
+  if (!game.user.isGM && !actor.isOwner) {
+    ui.notifications.warn(game.i18n.localize('pf2e-tcg-spellcasting.hand.notOwner'));
+    return false;
+  }
+
+  const combat = game.combat;
+  if (!combat?.active) {
+    ui.notifications.warn(game.i18n.localize('pf2e-tcg-spellcasting.hand.combatRequired'));
+    return false;
+  }
+
+  try {
+    const state = await withActorLock(actor, async () => {
+      let current = await getState(actor);
+      if (!current || current.combatId !== combat.id) {
+        current = await createDeck(actor, combat.id);
+      } else if (current.lastDrawTurn !== turnKey(combat)) {
+        current = discardPlayedCards(current);
+      }
+
+      current = drawToLimit(current, HAND_LIMIT);
+      current.lastDrawTurn = turnKey(combat);
+      await setState(actor, current);
+      return current;
+    });
+
+    if (game.user.isGM) {
+      await showSelectedGMHand();
+    } else {
+      showHand(actor, state);
+    }
+    if (state.hand.length === 0) {
+      ui.notifications.warn(game.i18n.localize('pf2e-tcg-spellcasting.hand.noSpells'));
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error(`${MODULE_ID} | Failed to force-draw the spell hand`, error);
+    ui.notifications.error(game.i18n.localize('pf2e-tcg-spellcasting.hand.updateFailed'));
+    return false;
+  }
 }
 
 async function castCard(actor: ActorPF2e, card: SpellCardView): Promise<void> {
@@ -216,6 +290,11 @@ async function discardFromHand(actor: ActorPF2e, card: SpellCardView): Promise<v
 }
 
 async function handleCombatTurn(combat: Combat): Promise<void> {
+  if (game.user.isGM) {
+    await showSelectedGMHand();
+    return;
+  }
+
   const activeActorId = combat.combatant?.actor?.id;
   const nextActor = activeActorId ? game.actors.get(activeActorId) : undefined;
   if (!combat.active || !nextActor) {
@@ -249,7 +328,9 @@ function reportHookError(error: unknown): void {
 export function registerSpellHandHooks(): void {
   Hooks.on('combatStart', (combat) => void handleCombatStart(combat).catch(reportHookError));
   Hooks.on('updateCombat', (combat, changed) => {
-    if ('turn' in changed || 'round' in changed || 'active' in changed || 'combatantId' in changed) {
+    if ('active' in changed && combat.active) {
+      void handleCombatStart(combat).catch(reportHookError);
+    } else if ('turn' in changed || 'round' in changed || 'active' in changed || 'combatantId' in changed) {
       void handleCombatTurn(combat).catch(reportHookError);
     }
   });
@@ -258,10 +339,19 @@ export function registerSpellHandHooks(): void {
     SpellHandApp.hide();
   });
   Hooks.on('updateActor', (actor) => {
+    if (game.user.isGM) {
+      if (canvas.tokens.controlled.some((token) => token.actor?.id === actor.id)) {
+        void showSelectedGMHand().catch(reportHookError);
+      }
+      return;
+    }
     const combat = game.combat;
     if (combat?.active && combat.combatant?.actor?.id === actor.id && !canManageActor(actor)) {
       SpellHandApp.hide();
     }
+  });
+  Hooks.on('controlToken', () => {
+    if (game.user.isGM) void showSelectedGMHand().catch(reportHookError);
   });
   Hooks.once('ready', () => {
     const combat = game.combat;
