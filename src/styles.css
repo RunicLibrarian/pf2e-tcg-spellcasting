@@ -42,7 +42,7 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  padding: 0.4rem 0.45rem;
+  padding: 0.4rem 0.45rem 1.15rem;
   color: #f8f2e7;
   background:
     radial-gradient(ellipse at 50% 0%, rgb(134 83 208 / 22%), transparent 58%),
@@ -242,7 +242,8 @@
 .spell-hand__move,
 .spell-hand__pop-out,
 .spell-hand__cantrip-toggle,
-.spell-hand__cantrip-menu > header button {
+.spell-hand__focus-toggle,
+.spell-hand__deck-menu > header button {
   padding: 0.3rem 0.5rem;
   color: #f8f2e7;
   background: linear-gradient(135deg, #51425f, #302342);
@@ -251,7 +252,8 @@
   box-shadow: 0 0 0.45rem rgb(157 111 255 / 25%);
 }
 
-.spell-hand__cantrip-toggle:disabled {
+.spell-hand__cantrip-toggle:disabled,
+.spell-hand__focus-toggle:disabled {
   opacity: 0.55;
 }
 
@@ -279,7 +281,7 @@
   cursor: grabbing;
 }
 
-.spell-hand__cantrip-menu {
+.spell-hand__deck-menu {
   position: absolute;
   right: 0;
   bottom: calc(100% + 0.4rem);
@@ -299,12 +301,12 @@
     0 0.35rem 1rem rgb(0 0 0 / 70%);
 }
 
-.spell-hand__cantrip-menu--below {
+.spell-hand__deck-menu--below {
   top: calc(100% + 0.4rem);
   bottom: auto;
 }
 
-.spell-hand__cantrip-menu > header {
+.spell-hand__deck-menu > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -314,12 +316,17 @@
   background: linear-gradient(90deg, transparent, rgb(126 83 185 / 25%), transparent);
 }
 
-.spell-hand__cantrip-menu h3 {
+.spell-hand__deck-menu h3 {
   margin: 0;
   font-size: 1rem;
 }
 
-.spell-hand__cantrip-grid {
+.spell-hand__focus-points {
+  color: #d3c7dc;
+  font-size: 0.8rem;
+}
+
+.spell-hand__deck-grid {
   display: flex;
   flex-flow: row nowrap;
   gap: 0.5rem;
@@ -330,8 +337,17 @@
   overflow-y: hidden;
 }
 
-.spell-hand__cantrip-grid .spell-hand__card {
+.spell-hand__deck-grid .spell-hand__card {
   flex: 0 0 var(--spell-card-width);
+}
+
+.spell-hand__deck-count {
+  position: absolute;
+  right: 0.45rem;
+  bottom: 0.1rem;
+  color: #d3c7dc;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .spell-hand__preview {

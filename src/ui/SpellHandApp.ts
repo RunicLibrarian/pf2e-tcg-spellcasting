@@ -16,6 +16,7 @@ export interface SpellCardView extends SpellCard {
   targets: string;
   rankLabel: string;
   isCantrip: boolean;
+  isFocusSpell: boolean;
 }
 
 export interface SpellHandLabels {
@@ -27,6 +28,10 @@ export interface SpellHandLabels {
   handCount: string;
   cantripDeck: string;
   cantripDeckTitle: string;
+  focusDeck: string;
+  focusDeckTitle: string;
+  focusPoints: string;
+  deckCount: string;
   close: string;
   move: string;
   popOut: string;
@@ -38,6 +43,9 @@ export interface SpellHandViewModel {
   actorName: string;
   cards: SpellCardView[];
   cantrips: SpellCardView[];
+  focusSpells: SpellCardView[];
+  focusPoints: number;
+  deckCount: number;
   labels: SpellHandLabels;
   interactive: boolean;
 }

@@ -18,17 +18,18 @@
     onPopOut: () => Promise<void>;
   } = $props();
 
-  let cantripsOpen = $state(false);
+  let openDeck = $state<'cantrips' | 'focus' | null>(null);
   let hoveredCard = $state<SpellCardView | null>(null);
-  let cantripsBelow = $state(false);
-  let cantripsMaxHeight = $state(400);
+  let deckBelow = $state(false);
+  let deckMaxHeight = $state(400);
   let previewBelow = $state(false);
   let previewMaxHeight = $state(300);
   let movePointerId: number | null = null;
   let lastPointer: { x: number; y: number } | null = null;
   let handElement = $state<HTMLElement>();
-  let cantripMenuElement = $state<HTMLDivElement>();
+  let deckMenuElement = $state<HTMLDivElement>();
   let previewElement = $state<HTMLElement>();
+  let deckCards = $derived(openDeck === 'focus' ? $view.focusSpells : $view.cantrips);
 
   function choosePlacement(
     anchor: HTMLElement,
@@ -48,7 +49,7 @@
 
   function hoverCard(card: SpellCardView): void {
     hoveredCard = card;
-    if (cantripsOpen || !handElement) return;
+    if (openDeck || !handElement) return;
     const position = choosePlacement(handElement, Math.min(window.innerHeight * 0.35, 352));
     previewBelow = position.below;
     previewMaxHeight = position.maxHeight;
@@ -56,10 +57,10 @@
 
   function positionPopovers(): void {
     if (!handElement) return;
-    if (cantripsOpen && cantripMenuElement) {
-      const position = placement(handElement, cantripMenuElement);
-      cantripsBelow = position.below;
-      cantripsMaxHeight = position.maxHeight;
+    if (openDeck && deckMenuElement) {
+      const position = placement(handElement, deckMenuElement);
+      deckBelow = position.below;
+      deckMaxHeight = position.maxHeight;
     } else if (hoveredCard && previewElement) {
       const position = placement(handElement, previewElement);
       previewBelow = position.below;
@@ -68,7 +69,7 @@
   }
 
   $effect(() => {
-    if (!cantripsOpen && !hoveredCard) return;
+    if (!openDeck && !hoveredCard) return;
     const resize = (): void => {
       void tick().then(positionPopovers);
     };
@@ -106,16 +107,16 @@
     lastPointer = null;
   }
 
-  function toggleCantrips(): void {
-    const open = !cantripsOpen;
+  function toggleDeck(deck: 'cantrips' | 'focus'): void {
+    const open = openDeck !== deck;
     if (open && handElement) {
       const cardWidth =
         Number.parseFloat(getComputedStyle(handElement).getPropertyValue('--spell-card-width')) || 148;
       const position = choosePlacement(handElement, cardWidth * 1.4 + 90);
-      cantripsBelow = position.below;
-      cantripsMaxHeight = position.maxHeight;
+      deckBelow = position.below;
+      deckMaxHeight = position.maxHeight;
     }
-    cantripsOpen = open;
+    openDeck = open ? deck : null;
     hoveredCard = null;
   }
 </script>
@@ -126,7 +127,7 @@
     class="spell-hand__preview"
     class:spell-hand__preview--below={!inline && previewBelow}
     class:spell-hand__preview--inline={inline}
-    style={`--popover-max-height: ${inline ? cantripsMaxHeight : previewMaxHeight}px;`}
+    style={`--popover-max-height: ${inline ? deckMaxHeight : previewMaxHeight}px;`}
     aria-live="polite"
   >
     <h3>{card.name}</h3>
@@ -181,7 +182,7 @@
         <button type="button" disabled={!card.castable || card.played} onclick={() => onCast(card)}>
           {$view.labels.cast}
         </button>
-        {#if !card.isCantrip}
+        {#if !card.isCantrip && !card.isFocusSpell}
           <button type="button" onclick={() => onDiscard(card)}>{$view.labels.discard}</button>
         {/if}
       </div>
@@ -190,30 +191,37 @@
 {/snippet}
 
 <section bind:this={handElement} class="spell-hand" aria-label={$view.labels.title}>
-  {#if hoveredCard && !cantripsOpen}
+  {#if hoveredCard && !openDeck}
     {@render spellPreview(hoveredCard)}
   {/if}
 
-  {#if cantripsOpen}
+  {#if openDeck}
     <div
-      bind:this={cantripMenuElement}
-      class="spell-hand__cantrip-menu"
-      class:spell-hand__cantrip-menu--below={cantripsBelow}
-      id="spell-hand-cantrip-menu"
-      style={`--popover-max-height: ${cantripsMaxHeight}px;`}
+      bind:this={deckMenuElement}
+      class="spell-hand__deck-menu"
+      class:spell-hand__deck-menu--below={deckBelow}
+      id={`spell-hand-${openDeck}-menu`}
+      style={`--popover-max-height: ${deckMaxHeight}px;`}
     >
       <header>
-        <h3>{$view.labels.cantripDeckTitle}</h3>
-        <button type="button" aria-label={$view.labels.close} onclick={() => (cantripsOpen = false)}>
+        <div>
+          <h3>{openDeck === 'focus' ? $view.labels.focusDeckTitle : $view.labels.cantripDeckTitle}</h3>
+          {#if openDeck === 'focus'}
+            <span class="spell-hand__focus-points">
+              {$view.labels.focusPoints.replace('{count}', String($view.focusPoints))}
+            </span>
+          {/if}
+        </div>
+        <button type="button" aria-label={$view.labels.close} onclick={() => (openDeck = null)}>
           {$view.labels.close}
         </button>
       </header>
       {#if hoveredCard}
         {@render spellPreview(hoveredCard, true)}
       {/if}
-      {#if $view.cantrips.length}
-        <div class="spell-hand__cantrip-grid">
-          {#each $view.cantrips as card, index (card.id)}
+      {#if deckCards.length}
+        <div class="spell-hand__deck-grid">
+          {#each deckCards as card, index (card.id)}
             {@render spellCard(card, index, false)}
           {/each}
         </div>
@@ -253,12 +261,22 @@
       <button
         class="spell-hand__cantrip-toggle"
         type="button"
-        aria-controls="spell-hand-cantrip-menu"
-        aria-expanded={cantripsOpen}
+        aria-controls="spell-hand-cantrips-menu"
+        aria-expanded={openDeck === 'cantrips'}
         disabled={!$view.cantrips.length}
-        onclick={toggleCantrips}
+        onclick={() => toggleDeck('cantrips')}
       >
         {$view.labels.cantripDeck} ({$view.cantrips.length})
+      </button>
+      <button
+        class="spell-hand__focus-toggle"
+        type="button"
+        aria-controls="spell-hand-focus-menu"
+        aria-expanded={openDeck === 'focus'}
+        disabled={!$view.focusSpells.length}
+        onclick={() => toggleDeck('focus')}
+      >
+        {$view.labels.focusDeck} ({$view.focusSpells.length})
       </button>
     </div>
   </header>
@@ -272,4 +290,7 @@
   {:else}
     <p class="spell-hand__empty">{$view.labels.empty}</p>
   {/if}
+  <span class="spell-hand__deck-count" aria-label={$view.labels.deckCount.replace('{count}', String($view.deckCount))}>
+    {$view.deckCount}
+  </span>
 </section>

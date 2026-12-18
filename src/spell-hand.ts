@@ -31,15 +31,47 @@ function canManageActor(actor: ActorPF2e): boolean {
   return !game.user.isGM && actor.isOwner && hasTCGPlayerFeat(actor);
 }
 
+function currentFocusPoints(actor: ActorPF2e): number {
+  const system = actor.system;
+  if (!('resources' in system)) return 0;
+  const resources = system.resources;
+  if (!resources || typeof resources !== 'object' || !('focus' in resources)) return 0;
+  const focus = resources.focus;
+  return focus && typeof focus === 'object' && 'value' in focus && typeof focus.value === 'number'
+    ? focus.value
+    : 0;
+}
+
 function turnKey(combat: Combat): string {
   return `${combat.round ?? 0}:${combat.turn ?? 0}:${combat.combatant?.id ?? ''}`;
 }
 
+function removeFocusCards(actor: ActorPF2e, state: SpellHandState): SpellHandState {
+  const isFocusCard = (card: SpellCard): boolean => {
+    const item = actor.items.get(card.spellId);
+    return item?.type === 'spell' && (item as SpellPF2e<ActorPF2e>).isFocusSpell;
+  };
+  const deck = state.deck.filter((card) => !isFocusCard(card));
+  const hand = state.hand.filter((card) => !isFocusCard(card));
+  const discard = state.discard.filter((card) => !isFocusCard(card));
+  if (
+    deck.length === state.deck.length &&
+    hand.length === state.hand.length &&
+    discard.length === state.discard.length
+  ) {
+    return state;
+  }
+  return { ...state, deck, hand, discard };
+}
+
 async function getState(actor: ActorPF2e): Promise<SpellHandState | undefined> {
   const flag = await actor.getFlag(MODULE_ID, FLAG);
-  return isSpellHandState(flag)
-    ? { ...flag, exhausted: Array.isArray(flag.exhausted) ? flag.exhausted : [] }
-    : undefined;
+  if (!isSpellHandState(flag)) return undefined;
+  const state = removeFocusCards(actor, {
+    ...flag,
+    exhausted: Array.isArray(flag.exhausted) ? flag.exhausted : [],
+  });
+  return state;
 }
 
 async function setState(actor: ActorPF2e, state: SpellHandState): Promise<void> {
@@ -62,30 +94,40 @@ async function withActorLock<T>(actor: ActorPF2e, operation: () => Promise<T>): 
   }
 }
 
-async function collectSpellCards(actor: ActorPF2e, cantrips: boolean): Promise<SpellCard[]> {
+type SpellCardKind = 'spell' | 'cantrip' | 'focus';
+
+async function collectSpellCards(actor: ActorPF2e, kind: SpellCardKind): Promise<SpellCard[]> {
   const cards: SpellCard[] = [];
-  const seenCantrips = new Set<string>();
+  const seenSpells = new Set<string>();
   for (const entry of actor.spellcasting?.spellcastingFeatures ?? []) {
-    if (!entry.isPrepared && !entry.isSpontaneous) continue;
+    if (!entry.isPrepared && !entry.isSpontaneous && !entry.isFocusPool) continue;
     const data = await entry.spells?.getSpellData();
     for (const group of data?.groups ?? []) {
-      if ((group.id === 'cantrips') !== cantrips) continue;
       for (const [slotId, active] of group.active.entries()) {
         if (!active || active.virtual) continue;
         const spell = active.spell;
+        const isCantrip = spell.isCantrip || group.id === 'cantrips';
+        const isFocusSpell = spell.isFocusSpell;
+        if (
+          (kind === 'cantrip' && (!isCantrip || group.id !== 'cantrips')) ||
+          (kind === 'focus' && !isFocusSpell) ||
+          (kind === 'spell' && (isCantrip || isFocusSpell))
+        ) {
+          continue;
+        }
         const key = `${entry.id}:${spell.id}`;
-        if (cantrips && seenCantrips.has(key)) continue;
-        if (cantrips) seenCantrips.add(key);
-        const prepared = !cantrips && entry.isPrepared;
+        if (kind !== 'spell' && seenSpells.has(key)) continue;
+        if (kind !== 'spell') seenSpells.add(key);
+        const prepared = kind === 'spell' && entry.isPrepared;
         cards.push({
-          id: cantrips
+          id: kind !== 'spell'
             ? key
             : prepared
               ? `prepared:${entry.id}:${group.id}:${slotId}:${spell.id}`
               : foundry.utils.randomID(),
           entryId: entry.id,
           spellId: spell.id,
-          rank: cantrips ? spell.rank : active.castRank ?? spell.rank,
+          rank: kind === 'cantrip' ? spell.rank : active.castRank ?? spell.rank,
           signature: Boolean(active.signature || spell.system.location.signature),
           prepared,
           ...(prepared
@@ -100,7 +142,7 @@ async function collectSpellCards(actor: ActorPF2e, cantrips: boolean): Promise<S
 }
 
 async function createDeck(actor: ActorPF2e, combatId: string): Promise<SpellHandState> {
-  const cards = await collectSpellCards(actor, false);
+  const cards = await collectSpellCards(actor, 'spell');
   const state: SpellHandState = {
     combatId,
     lastDrawTurn: '',
@@ -121,7 +163,7 @@ function preparedEntryIds(actor: ActorPF2e): Set<string> {
 }
 
 async function refreshPreparedCards(actor: ActorPF2e, state: SpellHandState): Promise<SpellHandState> {
-  const cards = await collectSpellCards(actor, false);
+  const cards = await collectSpellCards(actor, 'spell');
   return reconcilePreparedCards(state, cards.filter((card) => card.prepared), preparedEntryIds(actor));
 }
 
@@ -143,6 +185,10 @@ function labels(): SpellHandLabels {
     handCount: game.i18n.localize('pf2e-tcg-spellcasting.hand.handCount'),
     cantripDeck: game.i18n.localize('pf2e-tcg-spellcasting.hand.cantripDeck'),
     cantripDeckTitle: game.i18n.localize('pf2e-tcg-spellcasting.hand.cantripDeckTitle'),
+    focusDeck: game.i18n.localize('pf2e-tcg-spellcasting.hand.focusDeck'),
+    focusDeckTitle: game.i18n.localize('pf2e-tcg-spellcasting.hand.focusDeckTitle'),
+    focusPoints: game.i18n.localize('pf2e-tcg-spellcasting.hand.focusPoints'),
+    deckCount: game.i18n.localize('pf2e-tcg-spellcasting.hand.deckCount'),
     close: game.i18n.localize('pf2e-tcg-spellcasting.hand.close'),
     move: game.i18n.localize('pf2e-tcg-spellcasting.hand.move'),
     popOut: game.i18n.localize('pf2e-tcg-spellcasting.hand.popOut'),
@@ -162,7 +208,7 @@ function plainDescription(html: string): string {
 async function cardViews(
   actor: ActorPF2e,
   cards: readonly (SpellCard & { played?: boolean })[],
-  isCantrip: boolean,
+  kind: SpellCardKind,
 ): Promise<SpellCardView[]> {
   const views = await Promise.all(
     cards.map(async (card): Promise<SpellCardView | null> => {
@@ -183,10 +229,11 @@ async function cardViews(
         range: spell.system.range.value,
         targets: spell.system.target.value,
         rankLabel: game.i18n.format(
-          isCantrip ? 'pf2e-tcg-spellcasting.hand.cantripRank' : 'pf2e-tcg-spellcasting.hand.rank',
+          kind === 'cantrip' ? 'pf2e-tcg-spellcasting.hand.cantripRank' : 'pf2e-tcg-spellcasting.hand.rank',
           { rank: card.rank },
         ),
-        isCantrip,
+        isCantrip: kind === 'cantrip',
+        isFocusSpell: kind === 'focus',
       };
     }),
   );
@@ -194,15 +241,22 @@ async function cardViews(
 }
 
 async function showHand(actor: ActorPF2e, state: SpellHandState, interactive = true): Promise<void> {
-  const cantripCards = await collectSpellCards(actor, true);
-  const [cards, cantrips] = await Promise.all([
-    cardViews(actor, state.hand, false),
-    cardViews(actor, cantripCards, true),
+  const [cantripCards, focusCards] = await Promise.all([
+    collectSpellCards(actor, 'cantrip'),
+    collectSpellCards(actor, 'focus'),
+  ]);
+  const [cards, cantrips, focusSpells] = await Promise.all([
+    cardViews(actor, state.hand, 'spell'),
+    cardViews(actor, cantripCards, 'cantrip'),
+    cardViews(actor, focusCards, 'focus'),
   ]);
   const model = {
     actorName: actor.name,
     cards,
     cantrips,
+    focusSpells,
+    focusPoints: currentFocusPoints(actor),
+    deckCount: state.deck.length,
     labels: labels(),
     interactive,
   };
@@ -263,6 +317,25 @@ async function showSelectedGMHand(): Promise<void> {
     return;
   }
   await showHand(actor, state, false);
+}
+
+async function showSelectedPlayerHand(): Promise<void> {
+  const combat = game.combat;
+  const controlled = canvas.tokens?.controlled ?? [];
+  const token = controlled[controlled.length - 1];
+  const actor = token?.actor;
+  if (!combat?.active || !actor || !canManageActor(actor)) {
+    SpellHandApp.hide();
+    return;
+  }
+
+  await initializeCombatHand(actor, combat.id);
+  const state = await getState(actor);
+  if (!state || state.combatId !== combat.id) {
+    SpellHandApp.hide();
+    return;
+  }
+  await showHand(actor, state);
 }
 
 export async function forceDrawHand(actorId?: string): Promise<boolean> {
@@ -335,10 +408,16 @@ async function castCard(actor: ActorPF2e, card: SpellCardView): Promise<void> {
       }
 
       const state = await getState(actor);
-      if (!card.isCantrip && !state?.hand.some((heldCard) => heldCard.id === card.id && !heldCard.played)) return;
+      if (
+        !card.isCantrip &&
+        !card.isFocusSpell &&
+        !state?.hand.some((heldCard) => heldCard.id === card.id && !heldCard.played)
+      ) {
+        return;
+      }
       let stateToUpdate = state;
       let cardToCast = card;
-      if (state && !card.isCantrip) {
+      if (state && !card.isCantrip && !card.isFocusSpell) {
         const refreshed = await refreshPreparedCards(actor, state);
         const heldCard =
           refreshed.hand.find((candidate) => candidate.id === card.id && !candidate.played) ??
@@ -367,12 +446,12 @@ async function castCard(actor: ActorPF2e, card: SpellCardView): Promise<void> {
               slotId: cardToCast.slotId,
               ...(!cardToCast.signature ? { rank: cardToCast.rank as SpellPF2e['rank'] } : {}),
             }
-          : cardToCast.isCantrip || cardToCast.signature
+          : cardToCast.isCantrip || cardToCast.isFocusSpell || cardToCast.signature
             ? {}
             : { rank: cardToCast.rank as SpellPF2e['rank'] };
       await entry.cast(item as SpellPF2e, castOptions);
-      if (stateToUpdate) {
-        const updated = markCardPlayed(stateToUpdate, cardToCast.id, cardToCast.isCantrip);
+      if (stateToUpdate && !cardToCast.isCantrip && !cardToCast.isFocusSpell) {
+        const updated = markCardPlayed(stateToUpdate, cardToCast.id);
         if (updated !== stateToUpdate) await setState(actor, updated);
       }
     });
@@ -421,7 +500,11 @@ async function handleCombatTurn(combat: Combat): Promise<void> {
     await finalizeTurn(previousActor, combat.id);
   }
   lastActorByCombat.set(combat.id, nextActor);
-  await prepareTurn(nextActor, combat);
+  if (canManageActor(nextActor)) {
+    await prepareTurn(nextActor, combat);
+  } else {
+    await showSelectedPlayerHand();
+  }
 }
 
 async function handleCombatStart(combat: Combat): Promise<void> {
@@ -459,12 +542,15 @@ export function registerSpellHandHooks(): void {
       return;
     }
     const combat = game.combat;
-    if (combat?.active && combat.combatant?.actor?.id === actor.id && !canManageActor(actor)) {
+    if (canvas.tokens.controlled.some((token) => token.actor?.id === actor.id)) {
+      void showSelectedPlayerHand().catch(reportHookError);
+    } else if (combat?.active && combat.combatant?.actor?.id === actor.id && !canManageActor(actor)) {
       SpellHandApp.hide();
     }
   });
   Hooks.on('controlToken', () => {
     if (game.user.isGM) void showSelectedGMHand().catch(reportHookError);
+    else void showSelectedPlayerHand().catch(reportHookError);
   });
   Hooks.once('ready', () => {
     const combat = game.combat;
