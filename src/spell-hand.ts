@@ -144,6 +144,8 @@ function labels(): SpellHandLabels {
     cantripDeck: game.i18n.localize('pf2e-tcg-spellcasting.hand.cantripDeck'),
     cantripDeckTitle: game.i18n.localize('pf2e-tcg-spellcasting.hand.cantripDeckTitle'),
     close: game.i18n.localize('pf2e-tcg-spellcasting.hand.close'),
+    move: game.i18n.localize('pf2e-tcg-spellcasting.hand.move'),
+    popOut: game.i18n.localize('pf2e-tcg-spellcasting.hand.popOut'),
     range: game.i18n.localize('pf2e-tcg-spellcasting.hand.range'),
     targets: game.i18n.localize('pf2e-tcg-spellcasting.hand.targets'),
   };

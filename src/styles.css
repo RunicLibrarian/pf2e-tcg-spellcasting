@@ -239,6 +239,8 @@
   font-size: 0.72rem;
 }
 
+.spell-hand__move,
+.spell-hand__pop-out,
 .spell-hand__cantrip-toggle,
 .spell-hand__cantrip-menu > header button {
   padding: 0.3rem 0.5rem;
@@ -253,14 +255,40 @@
   opacity: 0.55;
 }
 
+.spell-hand__header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.spell-hand__move,
+.spell-hand__pop-out {
+  min-width: 1.8rem;
+  min-height: 1.8rem;
+  padding: 0.2rem;
+}
+
+.spell-hand__move {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.spell-hand__move:active {
+  cursor: grabbing;
+}
+
 .spell-hand__cantrip-menu {
   position: absolute;
   right: 0;
   bottom: calc(100% + 0.4rem);
   left: 0;
   z-index: 1006;
+  max-height: var(--popover-max-height, 50vh);
   padding: 0.55rem;
-  overflow: visible;
+  overflow-x: hidden;
+  overflow-y: auto;
   background:
     radial-gradient(ellipse at 50% 0%, rgb(134 83 208 / 20%), transparent 60%),
     rgb(17 18 34 / 98%);
@@ -269,6 +297,11 @@
   box-shadow:
     0 0 0.6rem rgb(161 117 255 / 45%),
     0 0.35rem 1rem rgb(0 0 0 / 70%);
+}
+
+.spell-hand__cantrip-menu--below {
+  top: calc(100% + 0.4rem);
+  bottom: auto;
 }
 
 .spell-hand__cantrip-menu > header {
@@ -307,7 +340,7 @@
   bottom: calc(100% + 0.4rem);
   left: 0;
   z-index: 1004;
-  max-height: min(35vh, 22rem);
+  max-height: min(35vh, 22rem, var(--popover-max-height, 35vh));
   padding: 0.75rem 0.9rem;
   overflow-y: auto;
   color: #f8f2e7;
@@ -318,6 +351,23 @@
   font-size: 0.9rem;
   line-height: 1.45;
   pointer-events: none;
+}
+
+.spell-hand__preview--below {
+  top: calc(100% + 0.4rem);
+  bottom: auto;
+}
+
+.spell-hand__preview--inline {
+  position: sticky;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  z-index: 1;
+  width: 100%;
+  max-height: min(35vh, var(--popover-max-height, 35vh));
+  margin-bottom: 0.5rem;
 }
 
 .spell-hand__preview h3,

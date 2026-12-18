@@ -61,8 +61,8 @@ spells remain available according to their repertoire.
 
 The GM can view a character's current hand by selecting its token during combat. The
 **Force Draw Hand** macro is a fallback: run it with the character token selected (or assign the
-character to the current user) to draw up to five cards. Drag the compact title tab to move the
-hand window.
+character to the current user) to draw up to five cards. Use the move handle in the hand header
+to reposition the window or its pop-out button to open a separate browser window.
 
 Cantrips are kept in the separate **Cantrip Deck** and can be cast repeatedly without discarding.
 Spell cards use a portrait trading-card layout; hover a card to view its full description, range,

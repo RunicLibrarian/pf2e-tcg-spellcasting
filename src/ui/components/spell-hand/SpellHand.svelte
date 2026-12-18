@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { fly } from 'svelte/transition';
   import type { Readable } from 'svelte/store';
   import type { SpellCardView, SpellHandViewModel } from '../../SpellHandApp';
@@ -7,18 +8,127 @@
     view,
     onCast,
     onDiscard,
+    onMove,
+    onPopOut,
   }: {
     view: Readable<SpellHandViewModel>;
     onCast: (card: SpellCardView) => void;
     onDiscard: (card: SpellCardView) => void;
+    onMove: (deltaX: number, deltaY: number) => void;
+    onPopOut: () => Promise<void>;
   } = $props();
 
   let cantripsOpen = $state(false);
   let hoveredCard = $state<SpellCardView | null>(null);
+  let cantripsBelow = $state(false);
+  let cantripsMaxHeight = $state(400);
+  let previewBelow = $state(false);
+  let previewMaxHeight = $state(300);
+  let movePointerId: number | null = null;
+  let lastPointer: { x: number; y: number } | null = null;
+  let handElement = $state<HTMLElement>();
+  let cantripMenuElement = $state<HTMLDivElement>();
+  let previewElement = $state<HTMLElement>();
+
+  function choosePlacement(
+    anchor: HTMLElement,
+    requiredHeight: number,
+  ): { below: boolean; maxHeight: number } {
+    const bounds = anchor.getBoundingClientRect();
+    const above = Math.max(0, bounds.top - 12);
+    const below = Math.max(0, window.innerHeight - bounds.bottom - 12);
+    const placeBelow = requiredHeight <= above ? false : requiredHeight <= below ? true : below > above;
+
+    return { below: placeBelow, maxHeight: Math.max(1, placeBelow ? below : above) };
+  }
+
+  function placement(anchor: HTMLElement, popup: HTMLElement): { below: boolean; maxHeight: number } {
+    return choosePlacement(anchor, popup.scrollHeight);
+  }
+
+  function hoverCard(card: SpellCardView): void {
+    hoveredCard = card;
+    if (cantripsOpen || !handElement) return;
+    const position = choosePlacement(handElement, Math.min(window.innerHeight * 0.35, 352));
+    previewBelow = position.below;
+    previewMaxHeight = position.maxHeight;
+  }
+
+  function positionPopovers(): void {
+    if (!handElement) return;
+    if (cantripsOpen && cantripMenuElement) {
+      const position = placement(handElement, cantripMenuElement);
+      cantripsBelow = position.below;
+      cantripsMaxHeight = position.maxHeight;
+    } else if (hoveredCard && previewElement) {
+      const position = placement(handElement, previewElement);
+      previewBelow = position.below;
+      previewMaxHeight = position.maxHeight;
+    }
+  }
+
+  $effect(() => {
+    if (!cantripsOpen && !hoveredCard) return;
+    const resize = (): void => {
+      void tick().then(positionPopovers);
+    };
+    window.addEventListener('resize', resize);
+    resize();
+    return () => window.removeEventListener('resize', resize);
+  });
+
+  function startMove(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLElement)) return;
+    event.preventDefault();
+    movePointerId = event.pointerId;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    target.setPointerCapture(event.pointerId);
+  }
+
+  function continueMove(event: PointerEvent): void {
+    if (event.pointerId !== movePointerId || !lastPointer) return;
+    const deltaX = event.clientX - lastPointer.x;
+    const deltaY = event.clientY - lastPointer.y;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    onMove(deltaX, deltaY);
+    requestAnimationFrame(positionPopovers);
+  }
+
+  function endMove(event: PointerEvent): void {
+    if (event.pointerId !== movePointerId) return;
+    const target = event.currentTarget;
+    if (target instanceof HTMLElement && target.hasPointerCapture(event.pointerId)) {
+      target.releasePointerCapture(event.pointerId);
+    }
+    movePointerId = null;
+    lastPointer = null;
+  }
+
+  function toggleCantrips(): void {
+    const open = !cantripsOpen;
+    if (open && handElement) {
+      const cardWidth =
+        Number.parseFloat(getComputedStyle(handElement).getPropertyValue('--spell-card-width')) || 148;
+      const position = choosePlacement(handElement, cardWidth * 1.4 + 90);
+      cantripsBelow = position.below;
+      cantripsMaxHeight = position.maxHeight;
+    }
+    cantripsOpen = open;
+    hoveredCard = null;
+  }
 </script>
 
-{#snippet spellPreview(card: SpellCardView)}
-  <aside class="spell-hand__preview" aria-live="polite">
+{#snippet spellPreview(card: SpellCardView, inline = false)}
+  <aside
+    bind:this={previewElement}
+    class="spell-hand__preview"
+    class:spell-hand__preview--below={!inline && previewBelow}
+    class:spell-hand__preview--inline={inline}
+    style={`--popover-max-height: ${inline ? cantripsMaxHeight : previewMaxHeight}px;`}
+    aria-live="polite"
+  >
     <h3>{card.name}</h3>
     <div class="spell-hand__preview-meta">
       <span>{card.rankLabel}</span>
@@ -43,8 +153,8 @@
     class="spell-hand__card"
     style={`--deal-index: ${dealIndex};`}
     out:fly={{ y: -24, duration: animate ? 360 : 0 }}
-    onmouseenter={() => (hoveredCard = card)}
-    onfocusin={() => (hoveredCard = card)}
+    onmouseenter={() => hoverCard(card)}
+    onfocusin={() => hoverCard(card)}
     onmouseleave={() => {
       if (hoveredCard?.id === card.id) hoveredCard = null;
     }}
@@ -79,13 +189,19 @@
   </article>
 {/snippet}
 
-<section class="spell-hand" aria-label={$view.labels.title}>
+<section bind:this={handElement} class="spell-hand" aria-label={$view.labels.title}>
   {#if hoveredCard && !cantripsOpen}
     {@render spellPreview(hoveredCard)}
   {/if}
 
   {#if cantripsOpen}
-    <div class="spell-hand__cantrip-menu" id="spell-hand-cantrip-menu">
+    <div
+      bind:this={cantripMenuElement}
+      class="spell-hand__cantrip-menu"
+      class:spell-hand__cantrip-menu--below={cantripsBelow}
+      id="spell-hand-cantrip-menu"
+      style={`--popover-max-height: ${cantripsMaxHeight}px;`}
+    >
       <header>
         <h3>{$view.labels.cantripDeckTitle}</h3>
         <button type="button" aria-label={$view.labels.close} onclick={() => (cantripsOpen = false)}>
@@ -93,7 +209,7 @@
         </button>
       </header>
       {#if hoveredCard}
-        {@render spellPreview(hoveredCard)}
+        {@render spellPreview(hoveredCard, true)}
       {/if}
       {#if $view.cantrips.length}
         <div class="spell-hand__cantrip-grid">
@@ -112,16 +228,39 @@
       <h2>{$view.labels.title}</h2>
       <span>{$view.actorName} · {$view.labels.handCount.replace('{count}', String($view.cards.length))}</span>
     </div>
-    <button
-      class="spell-hand__cantrip-toggle"
-      type="button"
-      aria-controls="spell-hand-cantrip-menu"
-      aria-expanded={cantripsOpen}
-      disabled={!$view.cantrips.length}
-      onclick={() => (cantripsOpen = !cantripsOpen)}
-    >
-      {$view.labels.cantripDeck} ({$view.cantrips.length})
-    </button>
+    <div class="spell-hand__header-actions">
+      <button
+        class="spell-hand__move"
+        type="button"
+        aria-label={$view.labels.move}
+        title={$view.labels.move}
+        onpointerdown={startMove}
+        onpointermove={continueMove}
+        onpointerup={endMove}
+        onpointercancel={endMove}
+      >
+        <i class="fa-solid fa-arrows-up-down-left-right" aria-hidden="true"></i>
+      </button>
+      <button
+        class="spell-hand__pop-out"
+        type="button"
+        aria-label={$view.labels.popOut}
+        title={$view.labels.popOut}
+        onclick={() => void onPopOut()}
+      >
+        <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
+      </button>
+      <button
+        class="spell-hand__cantrip-toggle"
+        type="button"
+        aria-controls="spell-hand-cantrip-menu"
+        aria-expanded={cantripsOpen}
+        disabled={!$view.cantrips.length}
+        onclick={toggleCantrips}
+      >
+        {$view.labels.cantripDeck} ({$view.cantrips.length})
+      </button>
+    </div>
   </header>
 
   {#if $view.cards.length}
