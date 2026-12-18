@@ -16,10 +16,12 @@
   let hoveredCard = $state<SpellCardView | null>(null);
 </script>
 
-{#snippet spellCard(card: SpellCardView)}
+{#snippet spellCard(card: SpellCardView, dealIndex: number, animate: boolean)}
   <article
     class:spell-hand__card--signature={card.signature}
+    class:spell-hand__card--dealing={animate}
     class="spell-hand__card"
+    style={`--deal-index: ${dealIndex};`}
     onmouseenter={() => (hoveredCard = card)}
     onfocusin={() => (hoveredCard = card)}
   >
@@ -28,11 +30,7 @@
       <span class="spell-hand__rank">{card.rankLabel}</span>
     </header>
     {#if card.traits.length}
-      <div class="spell-hand__traits">
-        {#each card.traits as trait (trait)}
-          <span>{trait}</span>
-        {/each}
-      </div>
+      <div class="spell-hand__traits">{card.traits.join(' ')}</div>
     {/if}
     <img class="spell-hand__art" src={card.img} alt="" />
     <p class="spell-hand__description">{card.description}</p>
@@ -86,8 +84,8 @@
       </header>
       {#if $view.cantrips.length}
         <div class="spell-hand__cantrip-grid">
-          {#each $view.cantrips as card (card.id)}
-            {@render spellCard(card)}
+          {#each $view.cantrips as card, index (card.id)}
+            {@render spellCard(card, index, false)}
           {/each}
         </div>
       {:else}
@@ -115,8 +113,8 @@
 
   {#if $view.cards.length}
     <div class="spell-hand__cards">
-      {#each $view.cards as card (card.id)}
-        {@render spellCard(card)}
+      {#each $view.cards as card, index (card.id)}
+        {@render spellCard(card, index, true)}
       {/each}
     </div>
   {:else}
