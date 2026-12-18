@@ -49,6 +49,15 @@ shell — from one repo.
 - **Sensible defaults.** Localization (`lang/en.json`), a public `api` surface, the
   `module.<id>` socket channel, and license and author metadata all key off the module id.
 
+## TCG Player feat
+
+The **PF2e TCG Spellcasting Feats** compendium includes the level 1 general feat **TCG Player**.
+Add it to a character to enable the combat spell hand. The hand draws up to five cards when combat
+begins and refills to five at the start of that character's turns, using prepared spell slots and
+spontaneous repertoires. Cast a card through the PF2e spellcasting entry, discard cards manually,
+and cast cards are discarded when the turn ends. When the deck is exhausted, its discard pile is
+shuffled back in.
+
 
 ## Layout
 

@@ -28,6 +28,13 @@
       "label": "PF2e TCG Spellcasting Macros",
       "path": "packs/macros",
       "type": "Macro"
+    },
+    {
+      "name": "feats",
+      "label": "PF2e TCG Spellcasting Feats",
+      "path": "packs/feats",
+      "type": "Item",
+      "system": "pf2e"
     }
   ],
   "relationships": {

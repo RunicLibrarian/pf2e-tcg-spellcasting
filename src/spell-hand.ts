@@ -1,0 +1,270 @@
+import type { ActorPF2e, SpellPF2e } from 'foundry-pf2e';
+import { MODULE_ID } from './constants';
+import {
+  discardCard,
+  discardPlayedCards,
+  drawToLimit,
+  isSpellHandState,
+  markCardPlayed,
+  shuffle,
+  type SpellCard,
+  type SpellHandState,
+} from './services/spell-hand';
+import { SpellHandApp, type SpellCardView, type SpellHandLabels } from './ui/SpellHandApp';
+
+const FLAG = 'spellHand';
+const HAND_LIMIT = 5;
+const lastActorByCombat = new Map<string, ActorPF2e>();
+const actorLocks = new Map<string, Promise<void>>();
+
+function hasTCGPlayerFeat(actor: ActorPF2e): boolean {
+  return actor.items.some(
+    (item) =>
+      item.type === 'feat' &&
+      ((item.system.slug ?? '').toLowerCase() === 'tcg-player' ||
+        item.name.trim().toLowerCase() === 'tcg player'),
+  );
+}
+
+function canManageActor(actor: ActorPF2e): boolean {
+  return !game.user.isGM && actor.isOwner && hasTCGPlayerFeat(actor);
+}
+
+function turnKey(combat: Combat): string {
+  return `${combat.round ?? 0}:${combat.turn ?? 0}:${combat.combatant?.id ?? ''}`;
+}
+
+async function getState(actor: ActorPF2e): Promise<SpellHandState | undefined> {
+  const flag = await actor.getFlag(MODULE_ID, FLAG);
+  return isSpellHandState(flag) ? flag : undefined;
+}
+
+async function setState(actor: ActorPF2e, state: SpellHandState): Promise<void> {
+  await actor.setFlag(MODULE_ID, FLAG, state);
+}
+
+async function withActorLock<T>(actor: ActorPF2e, operation: () => Promise<T>): Promise<T> {
+  const prior = actorLocks.get(actor.id) ?? Promise.resolve();
+  let release = (): void => {};
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  actorLocks.set(actor.id, current);
+  await prior;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (actorLocks.get(actor.id) === current) actorLocks.delete(actor.id);
+  }
+}
+
+async function createDeck(actor: ActorPF2e, combatId: string): Promise<SpellHandState> {
+  const cards: SpellCard[] = [];
+  for (const entry of actor.spellcasting?.spellcastingFeatures ?? []) {
+    if (!entry.isPrepared && !entry.isSpontaneous) continue;
+    const data = await entry.spells?.getSpellData();
+    for (const group of data?.groups ?? []) {
+      for (const active of group.active) {
+        if (!active || active.virtual) continue;
+        const spell = active.spell;
+        cards.push({
+          id: foundry.utils.randomID(),
+          entryId: entry.id,
+          spellId: spell.id,
+          rank: active.castRank ?? spell.rank,
+          signature: Boolean(active.signature || spell.system.location.signature),
+        });
+      }
+    }
+  }
+
+  return {
+    combatId,
+    lastDrawTurn: '',
+    deck: shuffle(cards),
+    hand: [],
+    discard: [],
+  };
+}
+
+async function finalizeTurn(actor: ActorPF2e, combatId: string): Promise<void> {
+  if (!canManageActor(actor)) return;
+  await withActorLock(actor, async () => {
+    const state = await getState(actor);
+    if (state?.combatId === combatId) await setState(actor, discardPlayedCards(state));
+  });
+}
+
+function labels(): SpellHandLabels {
+  return {
+    title: game.i18n.localize('pf2e-tcg-spellcasting.hand.title'),
+    cast: game.i18n.localize('pf2e-tcg-spellcasting.hand.cast'),
+    discard: game.i18n.localize('pf2e-tcg-spellcasting.hand.discard'),
+    signature: game.i18n.localize('pf2e-tcg-spellcasting.hand.signature'),
+    empty: game.i18n.localize('pf2e-tcg-spellcasting.hand.empty'),
+    handCount: game.i18n.localize('pf2e-tcg-spellcasting.hand.handCount'),
+  };
+}
+
+function cardViews(actor: ActorPF2e, state: SpellHandState): SpellCardView[] {
+  return state.hand.flatMap((card) => {
+    const item = actor.items.get(card.spellId);
+    const entry = actor.spellcasting?.get(card.entryId);
+    if (!item || item.type !== 'spell' || !entry) return [];
+    return [
+      {
+        ...card,
+        name: item.name,
+        img: item.img,
+        castable: entry.canCast(item as SpellPF2e),
+        played: Boolean(card.played),
+      },
+    ];
+  });
+}
+
+function showHand(actor: ActorPF2e, state: SpellHandState): void {
+  const cards = cardViews(actor, state);
+  const model = {
+    actorName: actor.name,
+    cards,
+    labels: labels(),
+  };
+  SpellHandApp.show(actor, model, (card) => castCard(actor, card), (card) => discardFromHand(actor, card));
+}
+
+async function prepareTurn(actor: ActorPF2e, combat: Combat): Promise<void> {
+  if (!canManageActor(actor)) {
+    SpellHandApp.hide();
+    return;
+  }
+
+  const key = turnKey(combat);
+  const state = await withActorLock(actor, async () => {
+    let current = await getState(actor);
+    if (!current || current.combatId !== combat.id) {
+      current = await createDeck(actor, combat.id);
+    } else if (current.lastDrawTurn !== key) {
+      current = discardPlayedCards(current);
+    }
+
+    if (current.lastDrawTurn !== key) {
+      current = drawToLimit(current, HAND_LIMIT);
+      current.lastDrawTurn = key;
+      await setState(actor, current);
+    }
+    return current;
+  });
+
+  showHand(actor, state);
+}
+
+async function initializeCombatHand(actor: ActorPF2e, combatId: string): Promise<void> {
+  if (!canManageActor(actor)) return;
+  await withActorLock(actor, async () => {
+    const state = await getState(actor);
+    if (state?.combatId === combatId) return;
+    const hand = drawToLimit(await createDeck(actor, combatId), HAND_LIMIT);
+    await setState(actor, hand);
+  });
+}
+
+async function castCard(actor: ActorPF2e, card: SpellCardView): Promise<void> {
+  try {
+    if (!canManageActor(actor)) {
+      SpellHandApp.hide();
+      return;
+    }
+    await withActorLock(actor, async () => {
+      const state = await getState(actor);
+      if (!state?.hand.some((heldCard) => heldCard.id === card.id && !heldCard.played)) return;
+      const item = actor.items.get(card.spellId);
+      const entry = actor.spellcasting?.get(card.entryId);
+      if (!item || item.type !== 'spell' || !entry) {
+        ui.notifications.warn(game.i18n.localize('pf2e-tcg-spellcasting.hand.spellUnavailable'));
+        return;
+      }
+
+      await entry.cast(item as SpellPF2e, card.signature ? {} : { rank: card.rank as SpellPF2e['rank'] });
+      await setState(actor, markCardPlayed(state, card.id));
+    });
+    const state = await getState(actor);
+    if (state) showHand(actor, state);
+  } catch (error) {
+    console.error(`${MODULE_ID} | Failed to cast a spell card`, error);
+    ui.notifications.error(game.i18n.localize('pf2e-tcg-spellcasting.hand.castFailed'));
+  }
+}
+
+async function discardFromHand(actor: ActorPF2e, card: SpellCardView): Promise<void> {
+  try {
+    if (!canManageActor(actor)) {
+      SpellHandApp.hide();
+      return;
+    }
+    await withActorLock(actor, async () => {
+      const state = await getState(actor);
+      if (state) await setState(actor, discardCard(state, card.id));
+    });
+    const state = await getState(actor);
+    if (state) showHand(actor, state);
+  } catch (error) {
+    console.error(`${MODULE_ID} | Failed to discard a spell card`, error);
+    ui.notifications.error(game.i18n.localize('pf2e-tcg-spellcasting.hand.discardFailed'));
+  }
+}
+
+async function handleCombatTurn(combat: Combat): Promise<void> {
+  const activeActorId = combat.combatant?.actor?.id;
+  const nextActor = activeActorId ? game.actors.get(activeActorId) : undefined;
+  if (!combat.active || !nextActor) {
+    SpellHandApp.hide();
+    lastActorByCombat.delete(combat.id);
+    return;
+  }
+
+  const previousActor = lastActorByCombat.get(combat.id);
+  if (previousActor && previousActor.id !== nextActor.id) {
+    await finalizeTurn(previousActor, combat.id);
+  }
+  lastActorByCombat.set(combat.id, nextActor);
+  await prepareTurn(nextActor, combat);
+}
+
+async function handleCombatStart(combat: Combat): Promise<void> {
+  for (const combatant of combat.combatants) {
+    const actorId = combatant.actor?.id;
+    const actor = actorId ? game.actors.get(actorId) : undefined;
+    if (actor) await initializeCombatHand(actor, combat.id);
+  }
+  await handleCombatTurn(combat);
+}
+
+function reportHookError(error: unknown): void {
+  console.error(`${MODULE_ID} | Failed to update the spell hand`, error);
+  ui.notifications.error(game.i18n.localize('pf2e-tcg-spellcasting.hand.updateFailed'));
+}
+
+export function registerSpellHandHooks(): void {
+  Hooks.on('combatStart', (combat) => void handleCombatStart(combat).catch(reportHookError));
+  Hooks.on('updateCombat', (combat, changed) => {
+    if ('turn' in changed || 'round' in changed || 'active' in changed || 'combatantId' in changed) {
+      void handleCombatTurn(combat).catch(reportHookError);
+    }
+  });
+  Hooks.on('deleteCombat', (combat) => {
+    lastActorByCombat.delete(combat.id);
+    SpellHandApp.hide();
+  });
+  Hooks.on('updateActor', (actor) => {
+    const combat = game.combat;
+    if (combat?.active && combat.combatant?.actor?.id === actor.id && !canManageActor(actor)) {
+      SpellHandApp.hide();
+    }
+  });
+  Hooks.once('ready', () => {
+    const combat = game.combat;
+    if (combat?.active) void handleCombatTurn(combat).catch(reportHookError);
+  });
+}

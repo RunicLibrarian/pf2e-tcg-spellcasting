@@ -1,5 +1,17 @@
 {
   "pf2e-tcg-spellcasting": {
-    "title": "PF2e TCG Spellcasting"
+    "title": "PF2e TCG Spellcasting",
+    "hand": {
+      "title": "Spell Hand",
+      "cast": "Cast",
+      "discard": "Discard",
+      "signature": "Signature",
+      "empty": "No spells are currently in your hand.",
+      "handCount": "{count} / 5 cards",
+      "spellUnavailable": "This spell is no longer available to cast.",
+      "castFailed": "The spell could not be cast.",
+      "discardFailed": "The card could not be discarded.",
+      "updateFailed": "The spell hand could not be updated."
+    }
   }
 }

@@ -1,0 +1,110 @@
+import { mount, unmount } from 'svelte';
+import { writable, type Writable } from 'svelte/store';
+import type { ActorPF2e } from 'foundry-pf2e';
+import type { SpellCard } from '../services/spell-hand';
+import SpellHand from './components/spell-hand/SpellHand.svelte';
+
+export interface SpellCardView extends SpellCard {
+  name: string;
+  img: string;
+  castable: boolean;
+  played: boolean;
+}
+
+export interface SpellHandLabels {
+  title: string;
+  cast: string;
+  discard: string;
+  signature: string;
+  empty: string;
+  handCount: string;
+}
+
+export interface SpellHandViewModel {
+  actorName: string;
+  cards: SpellCardView[];
+  labels: SpellHandLabels;
+}
+
+let activeApp: SpellHandApp | undefined;
+
+const { ApplicationV2 } = foundry.applications.api;
+
+export class SpellHandApp extends ApplicationV2 {
+  static override DEFAULT_OPTIONS = {
+    id: 'pf2e-tcg-spell-hand',
+    tag: 'section',
+    classes: ['pf2e-tcg-spell-hand'],
+    window: { title: 'pf2e-tcg-spellcasting.hand.title', icon: 'fa-solid fa-clone', resizable: false },
+    position: { width: 850, height: 'auto' as const },
+  };
+
+  readonly actorId: string;
+  readonly view: Writable<SpellHandViewModel>;
+  #onCast: (card: SpellCardView) => Promise<void>;
+  #onDiscard: (card: SpellCardView) => Promise<void>;
+  #component?: ReturnType<typeof mount>;
+  #root?: HTMLElement;
+
+  private constructor(
+    actor: ActorPF2e,
+    model: SpellHandViewModel,
+    onCast: (card: SpellCardView) => Promise<void>,
+    onDiscard: (card: SpellCardView) => Promise<void>,
+  ) {
+    super();
+    this.actorId = actor.id;
+    this.view = writable(model);
+    this.#onCast = onCast;
+    this.#onDiscard = onDiscard;
+  }
+
+  static show(
+    actor: ActorPF2e,
+    model: SpellHandViewModel,
+    onCast: (card: SpellCardView) => Promise<void>,
+    onDiscard: (card: SpellCardView) => Promise<void>,
+  ): SpellHandApp {
+    if (activeApp?.actorId === actor.id) {
+      activeApp.view.set(model);
+      return activeApp;
+    }
+
+    activeApp?.close();
+    activeApp = new SpellHandApp(actor, model, onCast, onDiscard);
+    activeApp.render({ force: true });
+    return activeApp;
+  }
+
+  static hide(): void {
+    activeApp?.close();
+  }
+
+  protected override async _renderHTML(): Promise<HTMLElement> {
+    if (!this.#component) {
+      this.#root = document.createElement('div');
+      this.#component = mount(SpellHand, {
+        target: this.#root,
+        props: {
+          view: this.view,
+          onCast: this.#onCast,
+          onDiscard: this.#onDiscard,
+        },
+      });
+    }
+    return this.#root!;
+  }
+
+  protected override _replaceHTML(result: HTMLElement, content: HTMLElement): void {
+    content.replaceChildren(result);
+  }
+
+  protected override async _preClose(): Promise<void> {
+    if (this.#component) {
+      unmount(this.#component);
+      this.#component = undefined;
+      this.#root = undefined;
+    }
+    if (activeApp === this) activeApp = undefined;
+  }
+}

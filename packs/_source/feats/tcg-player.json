@@ -1,0 +1,57 @@
+{
+  "_id": "tcgPlayerFeat001",
+  "_key": "!items!tcgPlayerFeat001",
+  "name": "TCG Player",
+  "type": "feat",
+  "img": "icons/sundries/gaming/playing-cards-grey.webp",
+  "system": {
+    "description": {
+      "gm": "",
+      "value": "<p>When combat begins, draw up to five spell cards. At the start of each of your turns, draw until you have five cards. The cards represent spells in your prepared slots or spontaneous repertoire. Casting a card uses your normal spellcasting actions and resources. You may discard cards from your hand at any time. When your deck runs out, shuffle your discard pile to form a new deck.</p>"
+    },
+    "publication": {
+      "title": "PF2e TCG Spellcasting",
+      "authors": "RunicLibrarian",
+      "license": "ORC",
+      "remaster": true
+    },
+    "rules": [],
+    "slug": "tcg-player",
+    "traits": {
+      "value": [],
+      "rarity": "common",
+      "otherTags": []
+    },
+    "level": {
+      "value": 1,
+      "taken": 1
+    },
+    "category": "general",
+    "onlyLevel1": false,
+    "maxTakable": 1,
+    "actionType": {
+      "value": "passive"
+    },
+    "actions": {
+      "value": 1
+    },
+    "prerequisites": {
+      "value": []
+    },
+    "location": "",
+    "frequency": null,
+    "selfEffect": null,
+    "subfeatures": {
+      "keyOptions": [],
+      "languages": {
+        "slots": 0,
+        "granted": []
+      },
+      "proficiencies": {},
+      "senses": {},
+      "suppressedFeatures": []
+    }
+  },
+  "effects": [],
+  "flags": {}
+}

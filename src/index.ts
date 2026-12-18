@@ -1,6 +1,7 @@
 import './styles.css';
 import { MODULE_ID } from './constants';
 import { ExampleApp } from './ui/ExampleApp';
+import { registerSpellHandHooks } from './spell-hand';
 
 interface ModuleApi {
   version: string;
@@ -9,6 +10,7 @@ interface ModuleApi {
 
 Hooks.once('init', () => {
   console.log(`${MODULE_ID} | init`);
+  registerSpellHandHooks();
 });
 
 Hooks.once('ready', () => {
