@@ -56,11 +56,13 @@ Add it to a character to enable the combat spell hand. The hand draws up to five
 begins and refills to five at the start of that character's turns, using prepared spell slots and
 spontaneous repertoires. Cast a card through the PF2e spellcasting entry, discard cards manually,
 and cast cards are discarded when the turn ends. When the deck is exhausted, its discard pile is
-shuffled back in.
+shuffled back in. Expended prepared slots are held out of the deck until restored; spontaneous
+spells remain available according to their repertoire.
 
 The GM can view a character's current hand by selecting its token during combat. The
 **Force Draw Hand** macro is a fallback: run it with the character token selected (or assign the
-character to the current user) to draw up to five cards.
+character to the current user) to draw up to five cards. Drag the compact title tab to move the
+hand window.
 
 Cantrips are kept in the separate **Cantrip Deck** and can be cast repeatedly without discarding.
 Spell cards use a portrait trading-card layout; hover a card to view its full description, range,

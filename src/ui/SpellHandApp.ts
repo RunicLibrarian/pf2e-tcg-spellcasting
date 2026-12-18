@@ -65,7 +65,21 @@ export class SpellHandApp extends ApplicationV2 {
     onCast: (card: SpellCardView) => Promise<void>,
     onDiscard: (card: SpellCardView) => Promise<void>,
   ) {
-    super();
+    const width = Math.max(300, Math.min(850, window.innerWidth - 24));
+    const cardWidth =
+      window.innerWidth <= 650
+        ? Math.max(120, Math.min(128, window.innerWidth * 0.24))
+        : Math.max(120, Math.min(148, window.innerWidth * 0.15));
+    const panelHeight = cardWidth * 1.4 + 90;
+    const bottomOffset = window.innerWidth <= 650 ? 140 : 188;
+    super({
+      position: {
+        left: Math.max(8, (window.innerWidth - width) / 2),
+        top: Math.max(8, window.innerHeight - bottomOffset - panelHeight),
+        width,
+        height: 'auto',
+      },
+    });
     this.actorId = actor.id;
     this.view = writable(model);
     this.#onCast = onCast;

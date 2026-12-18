@@ -3,15 +3,11 @@
 }
 
 #pf2e-tcg-spell-hand {
-  position: fixed !important;
-  top: auto !important;
-  bottom: calc(var(--control-height, 60px) + 8rem) !important;
-  left: 50% !important;
-  width: min(900px, calc(100vw - 2rem)) !important;
+  width: min(850px, calc(100vw - 2rem)) !important;
   height: auto !important;
   max-height: 45vh;
-  transform: translateX(-50%);
   z-index: 1000 !important;
+  overflow: visible !important;
   pointer-events: auto;
   background: transparent;
   border: 0;
@@ -19,7 +15,19 @@
 }
 
 #pf2e-tcg-spell-hand > .window-header {
-  display: none;
+  position: absolute;
+  top: -1.45rem;
+  right: 0.35rem;
+  z-index: 1100;
+  display: flex !important;
+  width: auto;
+  min-height: 1.25rem;
+  padding: 0.1rem 0.4rem;
+  cursor: move;
+  background: rgb(29 20 45 / 96%);
+  border: 1px solid #9a7be3;
+  border-bottom: 0;
+  border-radius: 0.4rem 0.4rem 0 0;
 }
 
 #pf2e-tcg-spell-hand > .window-content {
@@ -34,7 +42,7 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  padding: 0.65rem;
+  padding: 0.4rem 0.45rem;
   color: #f8f2e7;
   background:
     radial-gradient(ellipse at 50% 0%, rgb(134 83 208 / 22%), transparent 58%),
@@ -64,7 +72,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.3rem;
 }
 
 .spell-hand__header > div {
@@ -250,8 +258,8 @@
   right: 0;
   bottom: calc(100% + 0.4rem);
   left: 0;
-  z-index: 1002;
-  padding: 0.65rem;
+  z-index: 1006;
+  padding: 0.55rem;
   overflow: visible;
   background:
     radial-gradient(ellipse at 50% 0%, rgb(134 83 208 / 20%), transparent 60%),
@@ -298,7 +306,7 @@
   right: 0;
   bottom: calc(100% + 0.4rem);
   left: 0;
-  z-index: 1005;
+  z-index: 1004;
   max-height: min(35vh, 22rem);
   padding: 0.75rem 0.9rem;
   overflow-y: auto;
@@ -342,11 +350,6 @@
 }
 
 @media (max-width: 650px) {
-  #pf2e-tcg-spell-hand {
-    bottom: calc(var(--control-height, 60px) + 5rem) !important;
-    width: calc(100vw - 1rem) !important;
-  }
-
   .spell-hand {
     --spell-card-width: clamp(7.5rem, 24vw, 8rem);
   }

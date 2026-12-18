@@ -4,6 +4,7 @@ import {
   discardPlayedCards,
   drawToLimit,
   markCardPlayed,
+  reconcilePreparedCards,
   type SpellCard,
   type SpellHandState,
 } from '@/services/spell-hand';
@@ -57,5 +58,42 @@ describe('spell hand', () => {
   it('leaves the hand unchanged when a cantrip is cast', () => {
     const initial = state([], cards.slice(0, 2));
     expect(markCardPlayed(initial, 'card-0', true)).toBe(initial);
+  });
+
+  it('keeps expended prepared slots out of the deck until their slot is restored', () => {
+    const prepared: SpellCard = {
+      ...cards[0],
+      id: 'prepared:entry:1:0:spell-0',
+      prepared: true,
+      slotGroupId: '1',
+      slotId: 0,
+      expended: false,
+    };
+    const expended = { ...prepared, expended: true };
+    const initial = state([], [], [prepared]);
+    const spent = reconcilePreparedCards(initial, [expended], new Set(['entry']));
+
+    expect(spent.discard).toHaveLength(0);
+    expect(spent.exhausted).toEqual([expended]);
+    expect(drawToLimit(spent, 1).hand).toHaveLength(0);
+
+    const restored = reconcilePreparedCards(spent, [prepared], new Set(['entry']));
+    expect(restored.exhausted).toHaveLength(0);
+    expect(drawToLimit(restored, 1).hand.map((card) => card.id)).toEqual([prepared.id]);
+  });
+
+  it('migrates existing prepared cards to slot identities', () => {
+    const legacy = { ...cards[0], id: 'legacy-prepared-card' };
+    const prepared: SpellCard = {
+      ...legacy,
+      id: 'prepared:entry:1:0:spell-0',
+      prepared: true,
+      slotGroupId: '1',
+      slotId: 0,
+      expended: false,
+    };
+    const migrated = reconcilePreparedCards(state([legacy]), [prepared], new Set(['entry']));
+
+    expect(migrated.deck).toEqual([prepared]);
   });
 });

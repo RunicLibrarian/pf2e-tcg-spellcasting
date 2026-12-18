@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fly } from 'svelte/transition';
   import type { Readable } from 'svelte/store';
   import type { SpellCardView, SpellHandViewModel } from '../../SpellHandApp';
 
@@ -16,14 +17,42 @@
   let hoveredCard = $state<SpellCardView | null>(null);
 </script>
 
+{#snippet spellPreview(card: SpellCardView)}
+  <aside class="spell-hand__preview" aria-live="polite">
+    <h3>{card.name}</h3>
+    <div class="spell-hand__preview-meta">
+      <span>{card.rankLabel}</span>
+      {#if card.range}
+        <span><strong>{$view.labels.range}:</strong> {card.range}</span>
+      {/if}
+      {#if card.targets}
+        <span><strong>{$view.labels.targets}:</strong> {card.targets}</span>
+      {/if}
+    </div>
+    {#if card.traits.length}
+      <p class="spell-hand__preview-traits">{card.traits.join(' · ')}</p>
+    {/if}
+    <p>{card.description || $view.labels.empty}</p>
+  </aside>
+{/snippet}
+
 {#snippet spellCard(card: SpellCardView, dealIndex: number, animate: boolean)}
   <article
     class:spell-hand__card--signature={card.signature}
     class:spell-hand__card--dealing={animate}
     class="spell-hand__card"
     style={`--deal-index: ${dealIndex};`}
+    out:fly={{ y: -24, duration: animate ? 360 : 0 }}
     onmouseenter={() => (hoveredCard = card)}
     onfocusin={() => (hoveredCard = card)}
+    onmouseleave={() => {
+      if (hoveredCard?.id === card.id) hoveredCard = null;
+    }}
+    onfocusout={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null) && hoveredCard?.id === card.id) {
+        hoveredCard = null;
+      }
+    }}
   >
     <header class="spell-hand__card-header">
       <strong>{card.name}</strong>
@@ -50,28 +79,9 @@
   </article>
 {/snippet}
 
-<section
-  class="spell-hand"
-  aria-label={$view.labels.title}
-  onmouseleave={() => (hoveredCard = null)}
->
-  {#if hoveredCard}
-    <aside class="spell-hand__preview" aria-live="polite">
-      <h3>{hoveredCard.name}</h3>
-      <div class="spell-hand__preview-meta">
-        <span>{hoveredCard.rankLabel}</span>
-        {#if hoveredCard.range}
-          <span><strong>{$view.labels.range}:</strong> {hoveredCard.range}</span>
-        {/if}
-        {#if hoveredCard.targets}
-          <span><strong>{$view.labels.targets}:</strong> {hoveredCard.targets}</span>
-        {/if}
-      </div>
-      {#if hoveredCard.traits.length}
-        <p class="spell-hand__preview-traits">{hoveredCard.traits.join(' · ')}</p>
-      {/if}
-      <p>{hoveredCard.description || $view.labels.empty}</p>
-    </aside>
+<section class="spell-hand" aria-label={$view.labels.title}>
+  {#if hoveredCard && !cantripsOpen}
+    {@render spellPreview(hoveredCard)}
   {/if}
 
   {#if cantripsOpen}
@@ -82,6 +92,9 @@
           {$view.labels.close}
         </button>
       </header>
+      {#if hoveredCard}
+        {@render spellPreview(hoveredCard)}
+      {/if}
       {#if $view.cantrips.length}
         <div class="spell-hand__cantrip-grid">
           {#each $view.cantrips as card, index (card.id)}

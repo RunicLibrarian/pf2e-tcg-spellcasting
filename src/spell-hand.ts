@@ -6,6 +6,7 @@ import {
   drawToLimit,
   isSpellHandState,
   markCardPlayed,
+  reconcilePreparedCards,
   shuffle,
   type SpellCard,
   type SpellHandState,
@@ -36,7 +37,9 @@ function turnKey(combat: Combat): string {
 
 async function getState(actor: ActorPF2e): Promise<SpellHandState | undefined> {
   const flag = await actor.getFlag(MODULE_ID, FLAG);
-  return isSpellHandState(flag) ? flag : undefined;
+  return isSpellHandState(flag)
+    ? { ...flag, exhausted: Array.isArray(flag.exhausted) ? flag.exhausted : [] }
+    : undefined;
 }
 
 async function setState(actor: ActorPF2e, state: SpellHandState): Promise<void> {
@@ -67,18 +70,27 @@ async function collectSpellCards(actor: ActorPF2e, cantrips: boolean): Promise<S
     const data = await entry.spells?.getSpellData();
     for (const group of data?.groups ?? []) {
       if ((group.id === 'cantrips') !== cantrips) continue;
-      for (const active of group.active) {
+      for (const [slotId, active] of group.active.entries()) {
         if (!active || active.virtual) continue;
         const spell = active.spell;
         const key = `${entry.id}:${spell.id}`;
         if (cantrips && seenCantrips.has(key)) continue;
         if (cantrips) seenCantrips.add(key);
+        const prepared = !cantrips && entry.isPrepared;
         cards.push({
-          id: cantrips ? key : foundry.utils.randomID(),
+          id: cantrips
+            ? key
+            : prepared
+              ? `prepared:${entry.id}:${group.id}:${slotId}:${spell.id}`
+              : foundry.utils.randomID(),
           entryId: entry.id,
           spellId: spell.id,
           rank: cantrips ? spell.rank : active.castRank ?? spell.rank,
           signature: Boolean(active.signature || spell.system.location.signature),
+          prepared,
+          ...(prepared
+            ? { slotGroupId: String(group.id), slotId, expended: Boolean(active.expended) }
+            : {}),
         });
       }
     }
@@ -89,13 +101,28 @@ async function collectSpellCards(actor: ActorPF2e, cantrips: boolean): Promise<S
 
 async function createDeck(actor: ActorPF2e, combatId: string): Promise<SpellHandState> {
   const cards = await collectSpellCards(actor, false);
-  return {
+  const state: SpellHandState = {
     combatId,
     lastDrawTurn: '',
     deck: shuffle(cards),
     hand: [],
     discard: [],
+    exhausted: [],
   };
+  return reconcilePreparedCards(state, cards.filter((card) => card.prepared), preparedEntryIds(actor));
+}
+
+function preparedEntryIds(actor: ActorPF2e): Set<string> {
+  return new Set(
+    (actor.spellcasting?.spellcastingFeatures ?? [])
+      .filter((entry) => entry.isPrepared)
+      .map((entry) => entry.id),
+  );
+}
+
+async function refreshPreparedCards(actor: ActorPF2e, state: SpellHandState): Promise<SpellHandState> {
+  const cards = await collectSpellCards(actor, false);
+  return reconcilePreparedCards(state, cards.filter((card) => card.prepared), preparedEntryIds(actor));
 }
 
 async function finalizeTurn(actor: ActorPF2e, combatId: string): Promise<void> {
@@ -193,6 +220,7 @@ async function prepareTurn(actor: ActorPF2e, combat: Combat): Promise<void> {
       current = await createDeck(actor, combat.id);
     } else if (current.lastDrawTurn !== key) {
       current = discardPlayedCards(current);
+      current = await refreshPreparedCards(actor, current);
     }
 
     if (current.lastDrawTurn !== key) {
@@ -266,6 +294,7 @@ export async function forceDrawHand(actorId?: string): Promise<boolean> {
         current = discardPlayedCards(current);
       }
 
+      current = await refreshPreparedCards(actor, current);
       current = drawToLimit(current, HAND_LIMIT);
       current.lastDrawTurn = turnKey(combat);
       await setState(actor, current);
@@ -305,13 +334,44 @@ async function castCard(actor: ActorPF2e, card: SpellCardView): Promise<void> {
 
       const state = await getState(actor);
       if (!card.isCantrip && !state?.hand.some((heldCard) => heldCard.id === card.id && !heldCard.played)) return;
-      await entry.cast(
-        item as SpellPF2e,
-        card.isCantrip || card.signature ? {} : { rank: card.rank as SpellPF2e['rank'] },
-      );
-      if (state) {
-        const updated = markCardPlayed(state, card.id, card.isCantrip);
-        if (updated !== state) await setState(actor, updated);
+      let stateToUpdate = state;
+      let cardToCast = card;
+      if (state && !card.isCantrip) {
+        const refreshed = await refreshPreparedCards(actor, state);
+        const heldCard =
+          refreshed.hand.find((candidate) => candidate.id === card.id && !candidate.played) ??
+          (card.prepared === undefined
+            ? refreshed.hand.find(
+                (candidate) =>
+                  candidate.prepared &&
+                  candidate.entryId === card.entryId &&
+                  candidate.spellId === card.spellId &&
+                  candidate.rank === card.rank &&
+                  !candidate.played,
+              )
+            : undefined);
+        if (!heldCard) {
+          await setState(actor, refreshed);
+          ui.notifications.warn(game.i18n.localize('pf2e-tcg-spellcasting.hand.spellUnavailable'));
+          return;
+        }
+        stateToUpdate = refreshed;
+        cardToCast = { ...card, ...heldCard };
+        await setState(actor, refreshed);
+      }
+      const castOptions =
+        cardToCast.prepared && cardToCast.slotId !== undefined
+          ? {
+              slotId: cardToCast.slotId,
+              ...(!cardToCast.signature ? { rank: cardToCast.rank as SpellPF2e['rank'] } : {}),
+            }
+          : cardToCast.isCantrip || cardToCast.signature
+            ? {}
+            : { rank: cardToCast.rank as SpellPF2e['rank'] };
+      await entry.cast(item as SpellPF2e, castOptions);
+      if (stateToUpdate) {
+        const updated = markCardPlayed(stateToUpdate, cardToCast.id, cardToCast.isCantrip);
+        if (updated !== stateToUpdate) await setState(actor, updated);
       }
     });
     const state = await getState(actor);
